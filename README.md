@@ -46,6 +46,8 @@ Deux types de suivi :
 - **Rotation (capteurs)** : tous les téléphones (gyroscope + accéléromètre). Rotation précise, la position reste fixe : idéal pour animer une rotation, une tête, une caméra qui pivote.
 - **Rotation + position (AR)** : Chrome sur Android avec ARCore. Le téléphone suit aussi ses déplacements réels grâce à sa caméra arrière (garde-la dégagée, dans une pièce éclairée). Idéal pour animer la caméra de GDevelop comme une caméra tenue à la main.
 
+- **Position par la webcam (iPhone, ou tout téléphone sans AR)** : sur le PC, mode Téléphone, **Démarrer la webcam** ; sur le téléphone, **Afficher le marqueur**, et tourne l'écran vers la webcam. La webcam suit la position du marqueur (comme le cube), les capteurs du téléphone donnent la rotation, et le cap des capteurs est recalé sur la webcam automatiquement. Indique la taille du carré noir mesurée sur l'écran (le téléphone en donne une estimation) et monte la luminosité de l'écran.
+
 **Recentrer** : la direction où vise le téléphone devient « devant » (+Y de l'export, « loin de la webcam » pour le cube). Choisis sur le PC si le téléphone vise avec sa caméra arrière (tenu comme un appareil photo) ou avec son bord du haut (tenu comme une télécommande). La connexion passe directement du téléphone au PC (WebRTC via PeerJS), sans compte ni installation.
 
 ### Dans GDevelop

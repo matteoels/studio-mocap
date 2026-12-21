@@ -208,6 +208,14 @@
           </select>
         </label>
         <div class="row"><button class="btn grow" id="phoneRecenter" disabled title="La direction actuelle du téléphone devient « devant »">Recentrer</button></div>
+        <div class="drop" id="phoneCamBox">
+          <div class="modelname">Position par la webcam (iPhone)</div>
+          <p class="hint">Sur le téléphone, appuie sur « Afficher le marqueur » et tourne l'écran vers la webcam. La webcam suit la position, les capteurs du téléphone donnent la rotation.</p>
+          <button class="btn" id="phoneCamBtn">Démarrer la webcam</button>
+          <label class="opt">Carré noir sur l'écran (cm) <input type="number" id="phoneMarkerCm" min="1" max="30" step="0.1" value="5.5"></label>
+          <label class="opt">Champ de vision de la webcam <span><input type="range" id="phoneFov" min="40" max="100" step="1" value="60"> <span id="phoneFovVal" class="hint">60°</span></span></label>
+          <p class="calib warn" id="phoneCamInfo" hidden></p>
+        </div>
         <p class="hint">Rotation seule avec les capteurs (tous les téléphones). Rotation + position avec le mode AR du téléphone (Chrome sur Android avec ARCore).</p>
       </section>
 
@@ -1460,8 +1468,9 @@ function setTrackMode(m) {
   $('cubeSec').hidden = m !== 'object';
   $('phoneSec').hidden = m !== 'phone';
   $('sourceSec').hidden = m === 'phone';
-  $('pips').hidden = m === 'phone';
+  $('pips').hidden = m === 'phone' && !sourceOn;
   if (m === 'phone' && sourceOn) stopSource();
+  if (m === 'phone') { $('phoneFov').value = tracker.fov; $('phoneFovVal').textContent = tracker.fov + '°'; }
   if (m === 'phone') renderPhoneQr();
   $('modeHint').textContent = m === 'object'
     ? 'Un cube avec 6 marqueurs imprimés, tenu en main, anime un objet 3D ou la caméra dans GDevelop (export en texte).'
@@ -1530,10 +1539,10 @@ function trackCube(now) {
     showCubePose(quatToMat(cubeLive.q), p, cubeLive.ref, $('mirror').checked);
   }
 }
-function drawCubeOverlay(res) {
+function drawCubeOverlay(res, trk = tracker) {
   const c = $('overlay'), g = c.getContext('2d');
   g.clearRect(0, 0, c.width, c.height);
-  const last = tracker.last;
+  const last = trk.last;
   if (!last) return;
   const k = c.width / last.w;
   g.lineWidth = Math.max(2, c.width / 300);
@@ -1568,7 +1577,7 @@ function drawCubeOverlay(res) {
   }
   if (res && last.pose) {
     // axes du cube
-    const { R, t, K } = last.pose, L = tracker.size * 0.8;
+    const { R, t, K } = last.pose, L = Math.max(trk.size, trk.markerSize * 0.6) * 0.8;
     const proj = P => [(K.f * P[0] / P[2] + last.w / 2) * k, (K.f * P[1] / P[2] + last.h / 2) * k];
     const o = proj(t);
     [[1, 0, 0, '#ff5a5a'], [0, 1, 0, '#4fd1a1'], [0, 0, 1, '#86a8ff']].forEach(([x, y, z, col]) => {
@@ -1712,14 +1721,26 @@ function onPhoneMessage(msg) {
   }
   if (msg.k === 'recenter') {
     if (recording) setStatus('Recentrage ignoré pendant l\'enregistrement.');
-    else { phone.needRecenter = true; setStatus('Téléphone recentré : sa direction actuelle est « devant ».'); }
+    else { phone.needRecenter = true; phone.camOrigin = null; setStatus('Téléphone recentré : sa direction actuelle est « devant ».'); }
+    return;
+  }
+  if (msg.k === 'marker') {
+    phone.markerOn = !!msg.on;
+    if (msg.on && msg.cm > 0 && !phone.cmTouched) $('phoneMarkerCm').value = msg.cm;
     return;
   }
   if (msg.k !== 's' || !Array.isArray(msg.q) || msg.q.length !== 4) return;
   if (msg.m && msg.m !== phone.src) { phone.src = msg.m; if (!recording) phone.needRecenter = true; phoneInfo(); }
   phone.lastMsg = performance.now();
   const z = phoneZup(msg);
+  phone.lastZ = z;
   if (phone.needRecenter || !phone.Q) phoneRecenter(z);
+  if (sourceOn) {
+    // position par la webcam : rotation des capteurs (alignée sur la webcam), position du marqueur.
+    // L'enregistrement suit le rythme de la webcam (voir trackPhoneMarker).
+    phone.target = { R: mat3mul(phone.Qcam || phone.Q, z.R), p: phone.camP ? phone.camP.slice() : [0, 0, 0] };
+    return;
+  }
   const w = phoneWorld(z);
   phone.target = w;
   if (recording && take && take.kind === 'phone') take.raw.push({ t: msg.t / 1000, R: w.R, p: w.p, m: msg.m });
@@ -1731,7 +1752,8 @@ function phoneInfo(text, warn) {
   if (text) { el.textContent = text; el.className = 'calib' + (warn ? ' warn' : ''); return; }
   if (!phone.connected) { el.textContent = 'Pas de téléphone connecté.'; el.className = 'calib warn'; return; }
   el.className = 'calib';
-  el.textContent = phone.src === 'xr' ? 'Connecté · mode AR : rotation + position' : 'Connecté · capteurs : rotation seule';
+  el.textContent = sourceOn ? 'Connecté · capteurs (rotation) + webcam (position)'
+    : phone.src === 'xr' ? 'Connecté · mode AR : rotation + position' : 'Connecté · capteurs : rotation seule';
 }
 function phoneConnect(code) {
   phoneDisconnect(true);
@@ -1787,7 +1809,7 @@ $('phoneCode').addEventListener('input', e => { e.target.value = e.target.value.
 $('phoneCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('phoneBtn').click(); });
 $('phoneRecenter').addEventListener('click', () => {
   if (recording) { setStatus('Recentrage impossible pendant l\'enregistrement.'); return; }
-  phone.needRecenter = true;
+  phone.needRecenter = true; phone.camOrigin = null;
   try { phone.conn && phone.conn.send({ k: 'recenter' }); } catch (e) { /* rien */ }
 });
 $('phoneHold').addEventListener('change', () => { phone.needRecenter = true; updatePhoneArrow(); try { localStorage.setItem(STORE_KEY + '-hold', $('phoneHold').value); } catch (e) {} });
@@ -1874,7 +1896,7 @@ function phoneTick(now, dt) {
   const f = mv3(phone.target.R, holdAxis());
   $('pYaw').textContent = Math.round(Math.atan2(f[0], f[1]) * 180 / Math.PI) + '°';
   $('pPitch').textContent = Math.round(Math.asin(Math.max(-1, Math.min(1, f[2]))) * 180 / Math.PI) + '°';
-  $('pPos').textContent = phone.src === 'xr' ? Math.round(Math.hypot(...phone.target.p)) + ' cm' : '—';
+  $('pPos').textContent = (phone.src === 'xr' || sourceOn) ? Math.round(Math.hypot(...phone.target.p)) + ' cm' : '—';
 }
 
 // ---- Enregistrement ----
@@ -1884,37 +1906,125 @@ function startPhoneRecording() {
   updateUI();
   setStatus('Enregistrement en cours… bouge le téléphone.');
 }
-function finishPhoneTake() {
-  // horodatage du téléphone : pas de saccades dues au réseau
-  const raw = take.raw.slice().sort((a, b) => a.t - b.t).filter((r, i, a) => i === 0 || r.t > a[i - 1].t + 1e-4);
-  if (raw.length < 3) { take.frames = []; return; }
-  const t0 = raw[0].t;
-  const world = raw.map(r => ({ t: r.t - t0, p: r.p, q: matToQuat(r.R) }));
-  // lissage sans retard (moyenne centrée dans le temps) ; les capteurs sont déjà propres : lissage léger
-  const sigma = parseFloat($('smooth').value) * 0.06;
-  const frames = world.map((f, i) => {
-    if (sigma < 0.004) return { t: f.t, R: quatToMat(f.q), p: f.p.slice() };
-    let ws = 0; const p = [0, 0, 0], q = [0, 0, 0, 0];
-    const addW = j => {
-      const g = world[j], d = (g.t - f.t) / sigma, wt = Math.exp(-0.5 * d * d);
-      const sg = g.q[0] * f.q[0] + g.q[1] * f.q[1] + g.q[2] * f.q[2] + g.q[3] * f.q[3] < 0 ? -1 : 1;
-      ws += wt;
-      for (let c = 0; c < 3; c++) p[c] += wt * g.p[c];
-      for (let c = 0; c < 4; c++) q[c] += wt * sg * g.q[c];
-    };
-    // fenêtre symétrique, réduite près des bords : pas de décalage au début et à la fin de la prise
-    const hw = Math.min(3 * sigma, f.t - world[0].t, world[world.length - 1].t - f.t) + 1e-6;
-    for (let j = i; j >= 0 && f.t - world[j].t <= hw; j--) addW(j);
-    for (let j = i + 1; j < world.length && world[j].t - f.t <= hw; j++) addW(j);
-    const l = Math.hypot(...q) || 1;
-    return { t: f.t, R: quatToMat(q.map(v => v / l)), p: p.map(v => v / ws) };
+// Lissage centré dans le temps d'une série { t, q, p } : rotations et positions avec leur propre largeur
+function smoothSeries(world, sigmaR, sigmaP) {
+  const n = world.length, t0 = world[0].t, t1 = world[n - 1].t;
+  return world.map((f, i) => {
+    const out = { t: f.t, q: f.q, p: f.p.slice() };
+    for (const [sigma, key] of [[sigmaR, 'q'], [sigmaP, 'p']]) {
+      if (sigma < 0.004) continue;
+      // fenêtre symétrique, réduite près des bords : pas de décalage au début et à la fin de la prise
+      const hw = Math.min(3 * sigma, f.t - t0, t1 - f.t) + 1e-6;
+      let ws = 0; const acc = key === 'q' ? [0, 0, 0, 0] : [0, 0, 0];
+      for (let j = i; j >= 0 && f.t - world[j].t <= hw; j--) add(j);
+      for (let j = i + 1; j < n && world[j].t - f.t <= hw; j++) add(j);
+      function add(j) {
+        const g = world[j], d = (g.t - f.t) / sigma, wt = Math.exp(-0.5 * d * d);
+        ws += wt;
+        if (key === 'q') {
+          const sg = g.q[0] * f.q[0] + g.q[1] * f.q[1] + g.q[2] * f.q[2] + g.q[3] * f.q[3] < 0 ? -1 : 1;
+          for (let c = 0; c < 4; c++) acc[c] += wt * sg * g.q[c];
+        } else for (let c = 0; c < 3; c++) acc[c] += wt * g.p[c];
+      }
+      if (key === 'q') { const l = Math.hypot(...acc) || 1; out.q = acc.map(v => v / l); }
+      else out.p = acc.map(v => v / ws);
+    }
+    return out;
   });
+}
+function finishPhoneTake() {
+  // horodatage du téléphone (ou du PC avec la webcam) : pas de saccades dues au réseau
+  let raw = take.raw.slice().sort((a, b) => a.t - b.t).filter((r, i, a) => i === 0 || r.t > a[i - 1].t + 1e-4);
+  const cam = raw.some(r => r.m === 'cam');
+  let lost = 0;
+  if (cam) {
+    // images où le marqueur n'a pas été vu : position interpolée entre les voisines
+    const i0 = raw.findIndex(r => r.p), i1 = raw.length - 1 - raw.slice().reverse().findIndex(r => r.p);
+    if (i0 < 0 || i1 - i0 < 2) { take.frames = []; return; }
+    raw = raw.slice(i0, i1 + 1).map(r => ({ ...r }));
+    for (let i = 0; i < raw.length; i++) {
+      if (raw[i].p) continue;
+      lost++;
+      let a = i - 1, b = i + 1;
+      while (!raw[b].p) b++;
+      const k = (raw[i].t - raw[a].t) / Math.max(1e-6, raw[b].t - raw[a].t);
+      raw[i].p = raw[a].p.map((v, c) => v + (raw[b].p[c] - v) * k);
+    }
+  }
+  if (raw.length < 3) { take.frames = []; return; }
+  const t0 = raw[0].t, sm = parseFloat($('smooth').value);
+  const world = raw.map(r => ({ t: r.t - t0, p: r.p, q: matToQuat(r.R) }));
+  // les capteurs sont déjà propres (lissage léger) ; la position de la webcam est plus bruitée
+  const frames = smoothSeries(world, sm * 0.06, cam ? 0.03 + sm * 0.12 : sm * 0.06).map(f => ({ t: f.t, R: quatToMat(f.q), p: f.p }));
   take.frames = frames;
   take.motion = frames.map((f, i) => i ? rotationAngle(f.R, frames[i - 1].R) + Math.hypot(f.p[0] - frames[i - 1].p[0], f.p[1] - frames[i - 1].p[1], f.p[2] - frames[i - 1].p[2]) / 10 : 0);
   take.mirror = false;
-  const xr = raw.some(r => r.m === 'xr');
-  take.info = xr ? '' : 'Rotation seule (capteurs du téléphone) : la position reste fixe.';
+  take.info = cam ? 'Position par la webcam, rotation par les capteurs.' + (lost ? ` ${lost} image${lost > 1 ? 's' : ''} sans marqueur visible ont été interpolées.` : '')
+    : raw.some(r => r.m === 'xr') ? '' : 'Rotation seule (capteurs du téléphone) : la position reste fixe.';
 }
+
+// ---- Position par la webcam : le téléphone affiche le marqueur n° 4 (repère du marqueur = repère de l'écran) ----
+const phoneTracker = new MarkerTracker();
+phoneTracker.size = 0.2;           // « cube » très fin : son centre est le centre du marqueur
+function trackPhoneMarker(now) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return;
+  const w = Math.min(vw, PROC_W), h = Math.round(w * vh / vw);
+  if (procCanvas.width !== w || procCanvas.height !== h) { procCanvas.width = w; procCanvas.height = h; }
+  procCtx.drawImage(video, 0, 0, w, h);
+  phoneTracker.markerSize = parseFloat($('phoneMarkerCm').value) || 5.5;
+  phoneTracker.fov = parseFloat($('phoneFov').value) || 60;
+  let res = null;
+  try { res = phoneTracker.process(procCtx.getImageData(0, 0, w, h), now / 1000); } catch (e) { console.warn(e); }
+  drawCubeOverlay(res, phoneTracker);
+  const info = $('phoneCamInfo');
+  info.hidden = false;
+  if (res) {
+    const wp = cameraPoseToWorld(res.R, res.t, false);
+    const t = now / 1000, sm = parseFloat($('smooth').value);
+    if (!phone.camOrigin) { phone.camOrigin = wp.p.slice(); phone.camFilters = null; }
+    if (!phone.camFilters || t - phone.camT > 0.5) phone.camFilters = [0, 1, 2].map(() => new OneEuro(Math.max(0.6, 3 * (1 - sm)), 0.03));
+    phone.camT = t;
+    phone.camRel = wp.p.map((v, i) => v - phone.camOrigin[i]);
+    phone.camP = phone.camRel.map((v, i) => phone.camFilters[i].filter(v, t));
+    // aligne le cap des capteurs sur la webcam (le gyroscope dérive lentement : correction douce)
+    if (phone.lastZ) {
+      const fm = mv3(wp.R, holdAxis()), fi = mv3(phone.lastZ.R, holdAxis());
+      if (Math.hypot(fm[0], fm[1]) > 0.3 && Math.hypot(fi[0], fi[1]) > 0.3) {
+        const d = Math.atan2(fi[0], fi[1]) - Math.atan2(fm[0], fm[1]);
+        if (phone.camYaw == null) phone.camYaw = d;
+        else if (!recording) { const e = Math.atan2(Math.sin(d - phone.camYaw), Math.cos(d - phone.camYaw)); phone.camYaw += e * 0.05 * (res.quality || 1); }
+        const c = Math.cos(phone.camYaw), s = Math.sin(phone.camYaw);
+        phone.Qcam = [c, -s, 0, s, c, 0, 0, 0, 1];
+      }
+    }
+    info.className = 'calib';
+    info.textContent = phone.lastZ ? `Marqueur suivi · à ${Math.round(res.t[2])} cm de la webcam` : 'Marqueur suivi, mais pas de données des capteurs du téléphone.';
+  } else {
+    info.className = 'calib warn';
+    info.textContent = phone.markerOn ? 'Marqueur non vu : tourne l\'écran vers la webcam, monte la luminosité du téléphone.'
+      : 'Sur le téléphone, appuie sur « Afficher le marqueur ».';
+  }
+  if (recording && take && take.kind === 'phone' && phone.lastZ && (phone.Qcam || phone.Q)) {
+    take.raw.push({ t: now / 1000, R: mat3mul(phone.Qcam || phone.Q, phone.lastZ.R), p: res ? phone.camRel.slice() : null, m: 'cam' });
+  }
+}
+$('phoneCamBtn').addEventListener('click', () => {
+  if (sourceOn) { stopSource(); return; }
+  phoneTracker.reset();
+  phone.camOrigin = null; phone.camP = null; phone.camYaw = null; phone.Qcam = null;
+  startCamera();
+});
+$('phoneMarkerCm').addEventListener('change', e => {
+  phone.cmTouched = true;
+  try { localStorage.setItem(STORE_KEY + '-phonecm', e.target.value); } catch (err) { /* rien */ }
+});
+try { const v = localStorage.getItem(STORE_KEY + '-phonecm'); if (v) { $('phoneMarkerCm').value = v; phone.cmTouched = true; } } catch (e) { /* rien */ }
+$('phoneFov').addEventListener('input', e => {
+  const v = parseFloat(e.target.value);
+  $('phoneFovVal').textContent = v + '°';
+  tracker.fov = v; $('camFov').value = v; $('camFovVal').textContent = v + '°'; saveCube();
+});
 function phonePoseAt(t) {
   const f = take.frames, i = frameIndexAt(t), j = Math.min(i + 1, f.length - 1);
   const span = f[j].t - f[i].t, k = span > 0 ? Math.min(1, Math.max(0, (t - f[i].t) / span)) : 0;
@@ -1947,6 +2057,12 @@ function updateUI() {
   $('playLabel').textContent = (playing && mode === 'review') ? 'Pause' : 'Lire';
   $('playIcon').innerHTML = (playing && mode === 'review') ? '<path d="M4 2.5h3v11H4zM9 2.5h3v11H9z"/>' : '<path d="M4 2.5v11l9-5.5z"/>';
   if (has) requestAnimationFrame(drawTimeline);
+  if (trackMode === 'phone') {
+    $('pips').hidden = !sourceOn;
+    $('phoneCamBtn').textContent = sourceOn ? 'Arrêter la webcam' : 'Démarrer la webcam';
+    if (phone.connected && !$('phoneInfo').classList.contains('warn')) phoneInfo();
+    if (!sourceOn) $('phoneCamInfo').hidden = true;
+  }
 }
 
 /* ---------------- Loop ---------------- */
@@ -1986,7 +2102,10 @@ function tick() {
       applyPose(F.pts, F.vis, lms, hres, fres);
     }
   }
-  if (trackMode === 'phone') phoneTick(now, dt);
+  if (trackMode === 'phone') {
+    if (sourceOn && video.readyState >= 2 && video.currentTime !== lastVideoTime) { lastVideoTime = video.currentTime; trackPhoneMarker(now); }
+    phoneTick(now, dt);
+  }
   if (recording) { if (take && (take.kind === 'object' || take.kind === 'phone')) recordObjectFrame(now); else recordFrame(now); }
 
   if (mode === 'review' && take) {
