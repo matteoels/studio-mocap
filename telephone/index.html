@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#10141b">
+<title>Studio Mocap · Téléphone</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Manrope:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root{
+    color-scheme: dark;
+    --ground:#10141b; --panel:#171d27; --panel-2:#1d2431; --line:#283142; --line-2:#344056;
+    --text:#e7eaf0; --muted:#8b95a8; --faint:#5d6779;
+    --accent:#86a8ff; --accent-ink:#0e1422;
+    --trim:#ffb547; --rec:#ff4f5e; --ok:#4fd1a1;
+    --ui:"Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono:"JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    --display:"Unbounded", "Manrope", system-ui, sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%}
+  body{background:var(--ground);color:var(--text);font:15px/1.45 var(--ui);-webkit-font-smoothing:antialiased;
+       padding:calc(18px + env(safe-area-inset-top,0px)) 18px calc(24px + env(safe-area-inset-bottom,0px));}
+  [hidden]{display:none!important}
+  button{font:inherit;color:inherit;cursor:pointer}
+  .wrap{max-width:460px;margin:0 auto;display:grid;gap:16px}
+  .brand{font-family:var(--display);font-weight:700;font-size:17px;display:flex;align-items:center;gap:10px}
+  .brand i{width:10px;height:10px;border-radius:50%;background:var(--faint);display:inline-block}
+  .brand i.wait{background:var(--trim);animation:pulse 1.2s infinite}
+  .brand i.on{background:var(--ok)}
+  @keyframes pulse{50%{opacity:.35}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:12px}
+  .card h2{margin:0;font:600 11px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+  .hint{color:var(--muted);font-size:13px;margin:0}
+  .btn{border:1px solid var(--line-2);background:var(--panel-2);border-radius:10px;padding:13px 14px;font-weight:700;font-size:15px;width:100%}
+  .btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+  .btn.stop{border-color:var(--rec);color:var(--rec);background:transparent}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .code{font:600 46px/1 var(--mono);letter-spacing:.14em;text-align:center;padding:10px 0;font-variant-numeric:tabular-nums}
+  .status{font:13px var(--mono);color:var(--trim);text-align:center;margin:0}
+  .status.on{color:var(--ok)} .status.err{color:var(--rec)}
+  .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:10px;background:var(--ground);border:1px solid var(--line)}
+  .segbtn{border:0;border-radius:7px;padding:10px 6px;background:transparent;color:var(--muted);font-weight:600;font-size:14px}
+  .segbtn.on{background:var(--panel-2);color:var(--text);box-shadow:inset 0 0 0 1px var(--line-2)}
+  .segbtn:disabled{opacity:.35}
+  .readout{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font:12px var(--mono);color:var(--muted);text-align:center}
+  .readout b{display:block;color:var(--text);font-size:15px;font-variant-numeric:tabular-nums}
+  /* calque affiché par-dessus la caméra pendant le mode AR */
+  #xrOverlay{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:space-between;pointer-events:none;
+             padding:calc(14px + env(safe-area-inset-top,0px)) 14px calc(18px + env(safe-area-inset-bottom,0px))}
+  #xrOverlay > *{pointer-events:auto}
+  .xrtop{background:rgba(16,20,27,.78);border:1px solid var(--line-2);border-radius:12px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;font:13px var(--mono)}
+  .xrbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .xrbtns .btn{background:rgba(29,36,49,.88)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand"><i id="dot"></i>Studio Mocap · Téléphone</div>
+
+  <section class="card" id="startCard">
+    <h2>Suivre ce téléphone</h2>
+    <p class="hint">Ouvre aussi <b>Studio Mocap</b> sur ton PC, mode « Téléphone ». Ce téléphone envoie sa rotation (et sa position en mode AR) au PC, qui affiche et enregistre le mouvement.</p>
+    <button class="btn primary" id="startBtn">Suivre cet appareil</button>
+    <p class="status err" id="startErr" hidden></p>
+  </section>
+
+  <section class="card" id="codeCard" hidden>
+    <h2>Code à taper sur le PC</h2>
+    <div class="code" id="code">······</div>
+    <p class="status" id="status">Connexion au serveur…</p>
+  </section>
+
+  <section class="card" id="trackCard" hidden>
+    <h2>Suivi</h2>
+    <div class="seg" role="group" aria-label="Type de suivi">
+      <button class="segbtn on" id="modeImu" type="button">Rotation (capteurs)</button>
+      <button class="segbtn" id="modeXr" type="button" disabled>Rotation + position (AR)</button>
+    </div>
+    <p class="hint" id="modeHint">Gyroscope et accéléromètre : rotation précise, la position ne bouge pas.</p>
+    <div class="readout">
+      <div>Cap<b id="rYaw">0°</b></div>
+      <div>Inclinaison<b id="rPitch">0°</b></div>
+      <div>Roulis<b id="rRoll">0°</b></div>
+    </div>
+    <button class="btn" id="recenterBtn">Recentrer (devant = maintenant)</button>
+    <button class="btn stop" id="stopBtn">Arrêter</button>
+  </section>
+</div>
+
+<div id="xrOverlay" hidden>
+  <div class="xrtop"><span>Code <b id="xrCode"></b></span><span id="xrStatus">AR</span></div>
+  <div class="xrbtns">
+    <button class="btn" id="xrRecenter">Recentrer</button>
+    <button class="btn stop" id="xrExit">Quitter l'AR</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const PREFIX = 'smocap-tel-';
+  let peer = null, conns = new Set(), code = '', wakeLock = null;
+  let src = 'imu';                 // imu | xr
+  let sensor = null, orientHandler = null, lastQ = null, lastSend = 0;
+  let xrSession = null, xrRef = null;
+  const RATE_MS = 1000 / 60;       // 60 mesures par seconde maximum
+
+  function setStatus(t, cls) { const s = $('status'); s.textContent = t; s.className = 'status' + (cls ? ' ' + cls : ''); $('xrStatus').textContent = t; }
+  function setDot(c) { $('dot').className = c || ''; }
+
+  // ---------- Connexion (PeerJS : ce téléphone attend le PC) ----------
+  function newCode() { return String(Math.floor(100000 + Math.random() * 900000)); }
+  function openPeer() {
+    if (peer) { try { peer.destroy(); } catch (e) {} }
+    code = newCode();
+    $('code').textContent = code; $('xrCode').textContent = code;
+    setStatus('Connexion au serveur…'); setDot('wait');
+    peer = new Peer(PREFIX + code);
+    peer.on('open', () => setStatus(conns.size ? 'Connecté au PC' : 'Tape ce code sur le PC', conns.size ? 'on' : ''));
+    peer.on('connection', conn => {
+      conn.on('open', () => {
+        conns.add(conn);
+        setStatus('Connecté au PC', 'on'); setDot('on');
+        conn.send({ k: 'hello', m: src, ua: navigator.userAgent.slice(0, 120) });
+      });
+      conn.on('data', d => { if (d && d.k === 'recenter') send({ k: 'recenter' }); });
+      const drop = () => { conns.delete(conn); if (!conns.size) { setStatus('PC déconnecté — tape à nouveau le code'); setDot('wait'); } };
+      conn.on('close', drop); conn.on('error', drop);
+    });
+    peer.on('disconnected', () => setTimeout(() => { if (peer && !peer.destroyed) peer.reconnect(); }, 1500));
+    peer.on('error', err => {
+      if (err.type === 'unavailable-id') { openPeer(); return; } // code déjà pris : on en tire un autre
+      setStatus('Erreur réseau (' + err.type + ') — nouvel essai…', 'err');
+      setTimeout(() => { if (!conns.size) openPeer(); }, 3000);
+    });
+  }
+  function send(msg) { for (const c of conns) { try { if (c.open) c.send(msg); } catch (e) {} } }
+
+  // ---------- Capteurs : rotation (3DoF) ----------
+  // Repère de l'appareil : x vers la droite de l'écran, y vers le haut de l'écran, z sort de l'écran.
+  // Quaternion appareil -> Terre (x Est, y Nord, z haut), comme la norme DeviceOrientation.
+  function eulerToQuat(alpha, beta, gamma) {
+    const d = Math.PI / 180, x = beta * d / 2, y = gamma * d / 2, z = alpha * d / 2;
+    const cX = Math.cos(x), cY = Math.cos(y), cZ = Math.cos(z), sX = Math.sin(x), sY = Math.sin(y), sZ = Math.sin(z);
+    return [sX * cY * cZ - cX * sY * sZ, cX * sY * cZ + sX * cY * sZ, cX * cY * sZ + sX * sY * cZ, cX * cY * cZ - sX * sY * sZ];
+  }
+  function pushImu(q, t) {
+    lastQ = q;
+    if (src !== 'imu' || t - lastSend < RATE_MS - 1) return;
+    lastSend = t;
+    send({ k: 's', m: 'imu', t, q });
+    showAngles(q);
+  }
+  async function startImu() {
+    stopImu();
+    // 1) API capteurs génériques (Chrome Android) : fusion gyroscope + accéléromètre, sans à-coups de la boussole
+    if ('RelativeOrientationSensor' in window) {
+      try {
+        const res = await Promise.all(['accelerometer', 'gyroscope'].map(n => navigator.permissions ? navigator.permissions.query({ name: n }).catch(() => ({ state: 'granted' })) : { state: 'granted' }));
+        if (res.every(r => r.state !== 'denied')) {
+          sensor = new RelativeOrientationSensor({ frequency: 60, referenceFrame: 'device' });
+          sensor.addEventListener('reading', () => pushImu(Array.from(sensor.quaternion), performance.now()));
+          sensor.addEventListener('error', () => { try { sensor.stop(); } catch (e) {} sensor = null; startOrientationEvent(); });
+          sensor.start();
+          return true;
+        }
+      } catch (e) { sensor = null; }
+    }
+    // 2) Sinon : événement deviceorientation (iPhone, Firefox…)
+    return startOrientationEvent();
+  }
+  function startOrientationEvent() {
+    if (!('DeviceOrientationEvent' in window)) return false;
+    orientHandler = e => { if (e.alpha == null && e.beta == null) return; pushImu(eulerToQuat(e.alpha || 0, e.beta || 0, e.gamma || 0), performance.now()); };
+    window.addEventListener('deviceorientation', orientHandler);
+    return true;
+  }
+  function stopImu() {
+    if (sensor) { try { sensor.stop(); } catch (e) {} sensor = null; }
+    if (orientHandler) { window.removeEventListener('deviceorientation', orientHandler); orientHandler = null; }
+  }
+  // Direction de la caméra arrière (cap et inclinaison) et rotation autour de cet axe
+  function showAngles(q) {
+    const [x, y, z, w] = q, r = 180 / Math.PI;
+    const X = [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)];   // bord droit de l'écran
+    const Y = [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)];   // bord du haut
+    const Z = [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)];   // sort de l'écran
+    const f = [-Z[0], -Z[1], -Z[2]];                                                  // caméra arrière
+    $('rYaw').textContent = Math.round(Math.atan2(f[0], f[1]) * r) + '°';
+    $('rPitch').textContent = Math.round(Math.asin(Math.max(-1, Math.min(1, f[2]))) * r) + '°';
+    $('rRoll').textContent = Math.round(Math.atan2(-X[2], Y[2]) * r) + '°';
+  }
+
+  // ---------- Réalité augmentée : rotation + position (6DoF, Android + ARCore) ----------
+  async function checkXr() {
+    try { return !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-ar')); } catch (e) { return false; }
+  }
+  async function startXr() {
+    try {
+      xrSession = await navigator.xr.requestSession('immersive-ar', {
+        requiredFeatures: ['local'], optionalFeatures: ['dom-overlay'], domOverlay: { root: $('xrOverlay') },
+      });
+    } catch (e) { setStatus("Mode AR refusé ou indisponible : " + (e.message || e.name), 'err'); return; }
+    // WebGL obligatoire pour une session XR, même sans rien dessiner
+    const gl = document.createElement('canvas').getContext('webgl', { xrCompatible: true });
+    await xrSession.updateRenderState({ baseLayer: new XRWebGLLayer(xrSession, gl) });
+    xrRef = await xrSession.requestReferenceSpace('local');
+    src = 'xr'; setMode();
+    $('xrOverlay').hidden = false;
+    xrSession.addEventListener('end', () => { xrSession = null; $('xrOverlay').hidden = true; src = 'imu'; setMode(); });
+    const onFrame = (time, frame) => {
+      if (!xrSession) return;
+      xrSession.requestAnimationFrame(onFrame);
+      const pose = frame.getViewerPose(xrRef);
+      if (!pose) { $('xrStatus').textContent = 'Suivi AR perdu : filme une surface texturée'; return; }
+      const now = performance.now();
+      if (now - lastSend < RATE_MS - 1) return;
+      lastSend = now;
+      const o = pose.transform.orientation, p = pose.transform.position;
+      // Repère AR : x droite, y haut, z vers l'arrière ; appareil : même repère que pour les capteurs
+      send({ k: 's', m: 'xr', t: now, q: [o.x, o.y, o.z, o.w], p: [p.x, p.y, p.z], lost: !!pose.emulatedPosition });
+    };
+    xrSession.requestAnimationFrame(onFrame);
+  }
+
+  function setMode() {
+    $('modeImu').classList.toggle('on', src === 'imu');
+    $('modeXr').classList.toggle('on', src === 'xr');
+    $('modeHint').textContent = src === 'xr'
+      ? 'ARCore suit la caméra arrière : rotation et position réelles. Garde la caméra dégagée, filme une pièce éclairée.'
+      : 'Gyroscope et accéléromètre : rotation précise, la position ne bouge pas.';
+    send({ k: 'hello', m: src });
+  }
+
+  // ---------- Écran toujours allumé ----------
+  async function keepAwake() {
+    try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { /* refusé : tant pis */ }
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && conns.size !== undefined && peer) keepAwake(); });
+
+  // ---------- Boutons ----------
+  $('startBtn').addEventListener('click', async () => {
+    $('startErr').hidden = true;
+    // iPhone : l'accès aux capteurs doit être demandé pendant un appui
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    try {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        const r = await DeviceOrientationEvent.requestPermission();
+        // sur iPhone, sans cette autorisation aucun capteur ne répond ; ailleurs on essaie quand même
+        if (r !== 'granted' && ios) throw new Error("Accès aux capteurs de mouvement refusé. Réglages > Safari > Mouvement et orientation, puis recharge la page.");
+      }
+    } catch (e) { if (ios) { $('startErr').textContent = e.message || 'Accès aux capteurs refusé.'; $('startErr').hidden = false; return; } }
+    if (!window.isSecureContext) { $('startErr').textContent = 'Cette page doit être ouverte en https.'; $('startErr').hidden = false; return; }
+    const ok = await startImu();
+    if (!ok) { $('startErr').textContent = "Ce navigateur ne donne pas accès aux capteurs de mouvement."; $('startErr').hidden = false; return; }
+    $('startCard').hidden = true; $('codeCard').hidden = false; $('trackCard').hidden = false;
+    $('modeXr').disabled = !(await checkXr());
+    if ($('modeXr').disabled) $('modeXr').title = 'Nécessite Chrome sur Android avec ARCore';
+    keepAwake();
+    openPeer();
+    setTimeout(() => { if (!lastQ && src === 'imu') setStatus("Aucune donnée des capteurs : ce navigateur bloque peut-être l'accès au mouvement.", 'err'); }, 3000);
+  });
+  $('modeImu').addEventListener('click', () => { if (xrSession) xrSession.end(); });
+  $('modeXr').addEventListener('click', () => { if (!xrSession) startXr(); });
+  const recenter = () => send({ k: 'recenter' });
+  $('recenterBtn').addEventListener('click', recenter);
+  $('xrRecenter').addEventListener('click', recenter);
+  $('xrExit').addEventListener('click', () => xrSession && xrSession.end());
+  $('stopBtn').addEventListener('click', () => {
+    if (xrSession) xrSession.end();
+    stopImu();
+    for (const c of conns) { try { c.close(); } catch (e) {} }
+    conns.clear();
+    if (peer) { peer.destroy(); peer = null; }
+    if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+    $('startCard').hidden = false; $('codeCard').hidden = true; $('trackCard').hidden = true; setDot('');
+  });
+})();
+</script>
+</body>
+</html>

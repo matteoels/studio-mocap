@@ -72,7 +72,7 @@
   .calib{font:12px var(--mono);color:var(--ok);margin:0}
   .calib.warn{color:var(--trim)}
   .drop.over{border-color:var(--accent);background:rgba(134,168,255,.06)}
-  .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:10px;background:var(--ground);border:1px solid var(--line)}
+  .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:10px;background:var(--ground);border:1px solid var(--line)}
   .segbtn{border:0;border-radius:7px;padding:8px 6px;background:transparent;color:var(--muted);font-weight:600;font-size:13px}
   .segbtn.on{background:var(--panel-2);color:var(--text);box-shadow:inset 0 0 0 1px var(--line-2)}
   .markers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
@@ -82,6 +82,14 @@
   .mk span{color:var(--muted);font:11px var(--mono)}
   .mk.seen{border-color:var(--ok)} .mk.seen span{color:var(--ok)}
   .hint a{color:inherit;text-decoration:underline}
+  .phonecode{display:flex;gap:8px}
+  .phonecode input{flex:1;min-width:0;width:0;font:600 19px var(--mono);letter-spacing:.12em;text-align:center;padding:7px 4px}
+  #phoneSec select{max-width:150px;min-width:0}
+  .qr{display:grid;grid-template-columns:96px 1fr;gap:12px;align-items:center}
+  .qr .box{width:96px;height:96px;border-radius:8px;background:#fff;padding:4px;display:grid;place-items:center}
+  .qr .box svg,.qr .box img{width:100%;height:100%;display:block}
+  .readout{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font:11px var(--mono);color:var(--muted);text-align:center}
+  .readout b{display:block;color:var(--text);font-size:13px;font-variant-numeric:tabular-nums}
   input[type=number]{width:70px;background:var(--panel-2);border:1px solid var(--line-2);border-radius:6px;padding:4px 6px}
   dialog.export{background:var(--panel);color:var(--text);border:1px solid var(--line-2);border-radius:14px;padding:0;width:min(640px,calc(100vw - 32px));max-height:calc(100vh - 32px)}
   dialog.export::backdrop{background:rgba(5,7,10,.65)}
@@ -119,6 +127,8 @@
   }
   @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
 <script type="importmap">
 {
   "imports": {
@@ -161,7 +171,8 @@
         <h2>Que veux-tu animer ?</h2>
         <div class="seg" role="group" aria-label="Mode de suivi">
           <button class="segbtn on" id="modeBody" type="button" aria-pressed="true">Mon corps</button>
-          <button class="segbtn" id="modeObject" type="button" aria-pressed="false">Objet tenu (cube)</button>
+          <button class="segbtn" id="modeObject" type="button" aria-pressed="false">Cube</button>
+          <button class="segbtn" id="modePhone" type="button" aria-pressed="false">Téléphone</button>
         </div>
         <p class="hint" id="modeHint">Ton corps anime un modèle 3D riggé, exporté en .glb.</p>
       </section>
@@ -176,7 +187,31 @@
         <label class="opt">Champ de vision de la webcam <span><input type="range" id="camFov" min="40" max="100" step="1" value="60"> <span id="camFovVal" class="hint">60°</span></span></label>
       </section>
 
-      <section class="sec">
+      <section class="sec" id="phoneSec" hidden>
+        <h2>Téléphone</h2>
+        <div class="qr">
+          <div class="box" id="phoneQr"></div>
+          <p class="hint">Sur ton téléphone, ouvre <a id="phoneUrl" href="telephone/" target="_blank" rel="noopener">studio-mocap/telephone</a> (ou scanne le QR code), appuie sur « Suivre cet appareil », puis tape ici le code affiché.</p>
+        </div>
+        <div class="phonecode">
+          <input type="text" id="phoneCode" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="off" aria-label="Code du téléphone">
+          <button class="btn primary" id="phoneBtn">Connecter</button>
+        </div>
+        <p class="calib warn" id="phoneInfo">Pas de téléphone connecté.</p>
+        <div class="readout" id="phoneReadout" hidden>
+          <div>Lacet<b id="pYaw">0°</b></div><div>Tangage<b id="pPitch">0°</b></div><div>Position<b id="pPos">—</b></div>
+        </div>
+        <label class="opt">Le téléphone vise avec
+          <select id="phoneHold">
+            <option value="back" selected>Sa caméra arrière</option>
+            <option value="top">Son bord du haut</option>
+          </select>
+        </label>
+        <div class="row"><button class="btn grow" id="phoneRecenter" disabled title="La direction actuelle du téléphone devient « devant »">Recentrer</button></div>
+        <p class="hint">Rotation seule avec les capteurs (tous les téléphones). Rotation + position avec le mode AR du téléphone (Chrome sur Android avec ARCore).</p>
+      </section>
+
+      <section class="sec" id="sourceSec">
         <h2>Source</h2>
         <div class="row">
           <button class="btn primary grow" id="camBtn">
@@ -224,7 +259,7 @@
 
       <section class="sec">
         <h2>Réglages</h2>
-        <label class="opt">Effet miroir <input type="checkbox" id="mirror" checked></label>
+        <label class="opt camOnly">Effet miroir <input type="checkbox" id="mirror" checked></label>
         <label class="opt bodyOnly">Suivre les jambes <input type="checkbox" id="legs" checked></label>
         <label class="opt bodyOnly">Suivre les doigts <input type="checkbox" id="fingers" checked></label>
         <label class="opt bodyOnly">Suivre la tête (visage) <input type="checkbox" id="face" checked></label>
@@ -1136,6 +1171,7 @@ function fmt(t) {
 }
 
 function startRecording() {
+  if (trackMode === 'phone') { if (phone.connected) startPhoneRecording(); return; }
   if (trackMode === 'object') { if (sourceOn && tracker.isCalibrated()) startObjectRecording(); return; }
   if (!rig || !sourceOn) return;
   take = { bones: rig.drive.slice(), frames: [], motion: [], inT: 0, outT: 0 };
@@ -1160,13 +1196,14 @@ function recordFrame(now) {
 function stopRecording() {
   recording = false;
   if (take && take.kind === 'object') finishObjectTake();
+  if (take && take.kind === 'phone') finishPhoneTake();
   if (!take || take.frames.length < 2) { take = null; updateUI(); setStatus('Prise trop courte, rien enregistré.'); return; }
   take.inT = 0; take.outT = take.frames[take.frames.length - 1].t;
   mode = 'review'; playT = 0; playing = true;
   updateUI(); drawTimeline();
   setStatus('Prise enregistrée. Glisse les poignées orange pour la couper.');
 }
-function clearTake() { take = null; recording = false; playing = false; if (mode === 'review') mode = sourceOn ? 'live' : 'idle'; updateUI(); }
+function clearTake() { take = null; recording = false; playing = false; if (mode === 'review') mode = liveAvailable() ? 'live' : 'idle'; updateUI(); }
 
 $('recBtn').addEventListener('click', () => recording ? stopRecording() : startRecording());
 document.addEventListener('keydown', e => {
@@ -1183,6 +1220,7 @@ function frameIndexAt(t) {
 }
 function poseAt(t) {
   if (take.kind === 'object') { objectPoseAt(t); return; }
+  if (take.kind === 'phone') { phonePoseAt(t); return; }
   const f = take.frames, i = frameIndexAt(t), j = Math.min(i + 1, f.length - 1);
   const span = f[j].t - f[i].t, k = span > 0 ? (t - f[i].t) / span : 0;
   take.bones.forEach((b, n) => {
@@ -1198,7 +1236,7 @@ $('playBtn').addEventListener('click', () => {
   if (playing && (playT >= take.outT - 0.001 || playT < take.inT)) playT = take.inT;
   updateUI();
 });
-$('liveBtn').addEventListener('click', () => { playing = false; mode = sourceOn ? 'live' : 'idle'; updateUI(); });
+$('liveBtn').addEventListener('click', () => { playing = false; mode = liveAvailable() ? 'live' : 'idle'; updateUI(); });
 $('cutBtn').addEventListener('click', () => {
   if (!take) return;
   const keep = [], motion = [];
@@ -1216,7 +1254,7 @@ const tl = $('timeline');
 function tlX(t) { const dur = take.frames[take.frames.length - 1].t || 1; return 10 + (t / dur) * (tl.clientWidth - 20); }
 function tlT(x) { const dur = take.frames[take.frames.length - 1].t || 1; return Math.min(dur, Math.max(0, (x - 10) / (tl.clientWidth - 20) * dur)); }
 function drawTimeline() {
-  if (!take) return;
+  if (!take || !take.frames.length) return;
   const dpr = Math.min(devicePixelRatio, 2), w = tl.clientWidth, h = tl.clientHeight;
   if (tl.width !== Math.round(w * dpr)) { tl.width = Math.round(w * dpr); tl.height = Math.round(h * dpr); }
   const g = tl.getContext('2d');
@@ -1285,7 +1323,7 @@ new ResizeObserver(() => drawTimeline()).observe(tl);
 
 /* export */
 $('exportBtn').addEventListener('click', () => {
-  if (take && take.kind === 'object') { exportObjectTake(); return; }
+  if (take && (take.kind === 'object' || take.kind === 'phone')) { exportObjectTake(); return; }
   if (!take || !rig) return;
   const sel = take.frames.filter(f => f.t >= take.inT - 1e-6 && f.t <= take.outT + 1e-6);
   if (sel.length < 2) { setStatus('Sélection trop courte pour être exportée.'); return; }
@@ -1416,10 +1454,19 @@ function setTrackMode(m) {
   trackMode = m;
   $('modeBody').classList.toggle('on', m === 'body'); $('modeBody').setAttribute('aria-pressed', m === 'body');
   $('modeObject').classList.toggle('on', m === 'object'); $('modeObject').setAttribute('aria-pressed', m === 'object');
-  document.querySelectorAll('.bodyOnly').forEach(el => el.hidden = m === 'object');
+  $('modePhone').classList.toggle('on', m === 'phone'); $('modePhone').setAttribute('aria-pressed', m === 'phone');
+  document.querySelectorAll('.bodyOnly').forEach(el => el.hidden = m !== 'body');
+  document.querySelectorAll('.camOnly').forEach(el => el.hidden = m === 'phone');
   $('cubeSec').hidden = m !== 'object';
+  $('phoneSec').hidden = m !== 'phone';
+  $('sourceSec').hidden = m === 'phone';
+  $('pips').hidden = m === 'phone';
+  if (m === 'phone' && sourceOn) stopSource();
+  if (m === 'phone') renderPhoneQr();
   $('modeHint').textContent = m === 'object'
     ? 'Un cube avec 6 marqueurs imprimés, tenu en main, anime un objet 3D ou la caméra dans GDevelop (export en texte).'
+    : m === 'phone'
+    ? 'Les capteurs de ton téléphone animent un objet 3D ou la caméra dans GDevelop (export en texte).'
     : 'Ton corps anime un modèle 3D riggé, exporté en .glb.';
   $('sourceHint').textContent = m === 'object'
     ? 'Tiens le cube à 30–80 cm de la webcam, dans une pièce bien éclairée. Garde les doigts sur les arêtes, pas sur les carrés noirs.'
@@ -1427,7 +1474,8 @@ function setTrackMode(m) {
   if (rig) rig.obj.visible = m === 'body';
   if (skelHelper) skelHelper.visible = m === 'body' && $('showSkel').checked;
   cubeView.visible = m === 'object';
-  if (m === 'object' && side.on) stopSide(true);
+  phoneView.visible = m === 'phone';
+  if (m !== 'body' && side.on) stopSide(true);
   const ov = $('overlay'); ov.getContext('2d').clearRect(0, 0, ov.width, ov.height);
   tracker.reset();
   clearTake();
@@ -1438,6 +1486,7 @@ function setTrackMode(m) {
 }
 $('modeBody').addEventListener('click', () => setTrackMode('body'));
 $('modeObject').addEventListener('click', () => setTrackMode('object'));
+$('modePhone').addEventListener('click', () => setTrackMode('phone'));
 
 // ---- Suivi en direct ----
 function trackCube(now) {
@@ -1619,26 +1668,282 @@ $('closeDlg').addEventListener('click', () => $('exportDlg').close());
 loadCube();
 renderMarkers();
 cubeIdleInfo();
-try { if (localStorage.getItem(STORE_KEY + '-mode') === 'object') setTimeout(() => setTrackMode('object'), 0); } catch (e) { /* rien */ }
+try { const m = localStorage.getItem(STORE_KEY + '-mode'); if (m === 'object' || m === 'phone') setTimeout(() => setTrackMode(m), 0); } catch (e) { /* rien */ }
+
+/* ---------------- Mode téléphone : capteurs d'un téléphone relié par un code ---------------- */
+const PHONE_PREFIX = 'smocap-tel-';
+const phone = {
+  peer: null, conn: null, connected: false, connecting: false, src: 'imu',
+  target: null,        // dernière pose reçue (monde de l'export) : { R, p }
+  show: null,          // pose affichée (lissée) : { q, p }
+  Q: null, origin: null, needRecenter: true, lastMsg: 0, timer: null,
+};
+function liveAvailable() { return trackMode === 'phone' ? phone.connected : sourceOn; }
+
+// Repères : AR (x droite, y haut, z vers l'arrière) et Terre (x Est, y Nord, z haut)
+// -> repère vertical commun (X droite, Y devant, Z haut), puis « devant » choisi au recentrage.
+const M_XR = [1, 0, 0, 0, 0, -1, 0, 1, 0];
+const M_EARTH = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+const mv3 = (M, v) => [M[0] * v[0] + M[1] * v[1] + M[2] * v[2], M[3] * v[0] + M[4] * v[1] + M[5] * v[2], M[6] * v[0] + M[7] * v[1] + M[8] * v[2]];
+const holdAxis = () => $('phoneHold').value === 'top' ? [0, 1, 0] : [0, 0, -1];
+function phoneZup(msg) {
+  const M = msg.m === 'xr' ? M_XR : M_EARTH;
+  const R = mat3mul(M, quatToMat(msg.q));
+  const p = msg.p ? mv3(M, msg.p).map(v => v * 100) : [0, 0, 0];   // mètres -> cm
+  return { R, p };
+}
+function phoneRecenter(z) {
+  const f = mv3(z.R, holdAxis());
+  const psi = Math.atan2(f[0], f[1]), c = Math.cos(psi), s = Math.sin(psi);
+  phone.Q = [c, -s, 0, s, c, 0, 0, 0, 1];   // tourne autour de la verticale : la visée devient +Y
+  phone.origin = z.p.slice();
+  phone.show = null;
+  phone.needRecenter = false;
+}
+function phoneWorld(z) {
+  return { R: mat3mul(phone.Q, z.R), p: mv3(phone.Q, [z.p[0] - phone.origin[0], z.p[1] - phone.origin[1], z.p[2] - phone.origin[2]]) };
+}
+function onPhoneMessage(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.k === 'hello') {
+    if (msg.m && msg.m !== phone.src) { phone.src = msg.m; if (!recording) phone.needRecenter = true; }
+    phoneInfo();
+    return;
+  }
+  if (msg.k === 'recenter') {
+    if (recording) setStatus('Recentrage ignoré pendant l\'enregistrement.');
+    else { phone.needRecenter = true; setStatus('Téléphone recentré : sa direction actuelle est « devant ».'); }
+    return;
+  }
+  if (msg.k !== 's' || !Array.isArray(msg.q) || msg.q.length !== 4) return;
+  if (msg.m && msg.m !== phone.src) { phone.src = msg.m; if (!recording) phone.needRecenter = true; phoneInfo(); }
+  phone.lastMsg = performance.now();
+  const z = phoneZup(msg);
+  if (phone.needRecenter || !phone.Q) phoneRecenter(z);
+  const w = phoneWorld(z);
+  phone.target = w;
+  if (recording && take && take.kind === 'phone') take.raw.push({ t: msg.t / 1000, R: w.R, p: w.p, m: msg.m });
+}
+
+// ---- Connexion ----
+function phoneInfo(text, warn) {
+  const el = $('phoneInfo');
+  if (text) { el.textContent = text; el.className = 'calib' + (warn ? ' warn' : ''); return; }
+  if (!phone.connected) { el.textContent = 'Pas de téléphone connecté.'; el.className = 'calib warn'; return; }
+  el.className = 'calib';
+  el.textContent = phone.src === 'xr' ? 'Connecté · mode AR : rotation + position' : 'Connecté · capteurs : rotation seule';
+}
+function phoneConnect(code) {
+  phoneDisconnect(true);
+  phone.connecting = true;
+  $('phoneBtn').textContent = 'Annuler';
+  phoneInfo('Connexion au téléphone…', true);
+  const peer = phone.peer = new Peer();
+  peer.on('open', () => {
+    const conn = peer.connect(PHONE_PREFIX + code, { serialization: 'json', reliable: false });
+    phone.conn = conn;
+    conn.on('open', () => {
+      clearTimeout(phone.timer);
+      phone.connecting = false; phone.connected = true; phone.needRecenter = true; phone.target = null; phone.show = null;
+      $('phoneBtn').textContent = 'Déconnecter'; $('phoneRecenter').disabled = false; $('phoneReadout').hidden = false;
+      if (mode !== 'review') mode = 'live';
+      phoneInfo(); updateUI();
+      setStatus('Téléphone connecté. Bouge-le : son aperçu suit en direct.');
+      try { localStorage.setItem(STORE_KEY + '-phone', code); } catch (e) { /* rien */ }
+    });
+    conn.on('data', onPhoneMessage);
+    conn.on('close', () => phoneLost('Téléphone déconnecté.'));
+    conn.on('error', () => phoneLost('Connexion au téléphone perdue.'));
+  });
+  peer.on('error', err => phoneLost(err.type === 'peer-unavailable'
+    ? 'Code inconnu : vérifie le code affiché sur le téléphone.' : 'Erreur réseau (' + err.type + ').'));
+  clearTimeout(phone.timer);
+  phone.timer = setTimeout(() => { if (phone.connecting) phoneLost('Le téléphone ne répond pas : vérifie le code et sa connexion internet.'); }, 15000);
+}
+function phoneDisconnect(silent) {
+  clearTimeout(phone.timer);
+  if (phone.conn) { try { phone.conn.close(); } catch (e) {} }
+  if (phone.peer) { try { phone.peer.destroy(); } catch (e) {} }
+  phone.peer = phone.conn = null; phone.connected = phone.connecting = false;
+  $('phoneBtn').textContent = 'Connecter'; $('phoneRecenter').disabled = true; $('phoneReadout').hidden = true;
+  if (recording && take && take.kind === 'phone') stopRecording();
+  if (mode === 'live') mode = 'idle';
+  if (!silent) phoneInfo();
+  updateUI();
+}
+function phoneLost(text) {
+  if (!phone.peer && !phone.connecting) return;
+  phoneDisconnect(true);
+  phoneInfo(text, true);
+  setStatus(text);
+}
+$('phoneBtn').addEventListener('click', () => {
+  if (phone.connected || phone.connecting) { phoneDisconnect(); setStatus('Téléphone déconnecté.'); return; }
+  const code = $('phoneCode').value.replace(/\D/g, '');
+  if (code.length !== 6) { phoneInfo('Le code fait 6 chiffres.', true); $('phoneCode').focus(); return; }
+  phoneConnect(code);
+});
+$('phoneCode').addEventListener('input', e => { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 6); });
+$('phoneCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('phoneBtn').click(); });
+$('phoneRecenter').addEventListener('click', () => {
+  if (recording) { setStatus('Recentrage impossible pendant l\'enregistrement.'); return; }
+  phone.needRecenter = true;
+  try { phone.conn && phone.conn.send({ k: 'recenter' }); } catch (e) { /* rien */ }
+});
+$('phoneHold').addEventListener('change', () => { phone.needRecenter = true; updatePhoneArrow(); try { localStorage.setItem(STORE_KEY + '-hold', $('phoneHold').value); } catch (e) {} });
+try { const h = localStorage.getItem(STORE_KEY + '-hold'); if (h) $('phoneHold').value = h; } catch (e) { /* rien */ }
+
+let qrDone = false;
+function renderPhoneQr() {
+  const url = new URL('telephone/', location.href).href;
+  $('phoneUrl').href = url;
+  $('phoneUrl').textContent = url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  if (qrDone || typeof qrcode !== 'function') return;
+  try {
+    const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
+    $('phoneQr').innerHTML = qr.createSvgTag({ cellSize: 3, margin: 0, scalable: true });
+    qrDone = true;
+  } catch (e) { $('phoneQr').hidden = true; }
+}
+
+// ---- Aperçu 3D du téléphone ----
+const phoneView = new THREE.Group();
+phoneView.visible = false;
+scene.add(phoneView);
+const phoneMesh = new THREE.Group();
+phoneView.add(phoneMesh);
+{
+  // repère de l'appareil : x droite, y haut de l'écran, z sort de l'écran
+  const W = 0.075, H = 0.155, D = 0.009;
+  const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), new THREE.MeshStandardMaterial({ color: 0x2a3140, roughness: 0.45, metalness: 0.3 }));
+  body.castShadow = true;
+  phoneMesh.add(body);
+  const sc = document.createElement('canvas'); sc.width = 150; sc.height = 310;
+  const g = sc.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, 310); grd.addColorStop(0, '#1b2540'); grd.addColorStop(1, '#0d1220');
+  g.fillStyle = grd; g.fillRect(0, 0, 150, 310);
+  g.fillStyle = '#86a8ff'; g.beginPath(); g.moveTo(75, 70); g.lineTo(105, 120); g.lineTo(45, 120); g.closePath(); g.fill();
+  g.fillRect(66, 118, 18, 60);
+  g.fillStyle = '#e7eaf0'; g.font = '600 18px system-ui'; g.textAlign = 'center'; g.fillText('HAUT', 75, 52);
+  const st = new THREE.CanvasTexture(sc); st.colorSpace = THREE.SRGBColorSpace;
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(W * 0.9, H * 0.92), new THREE.MeshBasicMaterial({ map: st }));
+  screen.position.z = D / 2 + 0.0005;
+  phoneMesh.add(screen);
+  const bump = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.026, 0.003), new THREE.MeshStandardMaterial({ color: 0x151a24, roughness: 0.6 }));
+  bump.position.set(-0.018, 0.055, -D / 2 - 0.0015);
+  phoneMesh.add(bump);
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.002, 20), new THREE.MeshStandardMaterial({ color: 0x86a8ff, emissive: 0x223366, roughness: 0.2 }));
+  lens.rotation.x = Math.PI / 2; lens.position.set(-0.018, 0.055, -D / 2 - 0.0035);
+  phoneMesh.add(lens);
+}
+const phoneArrow = new THREE.ArrowHelper(new THREE.Vector3(0, 0, -1), new THREE.Vector3(), 0.12, 0xffb547, 0.025, 0.014);
+phoneMesh.add(phoneArrow);
+function updatePhoneArrow() {
+  const top = $('phoneHold').value === 'top';
+  phoneArrow.setDirection(new THREE.Vector3(0, top ? 1 : 0, top ? 0 : -1));
+  phoneArrow.position.set(0, top ? 0.078 : 0, top ? 0 : -0.006);
+}
+updatePhoneArrow();
+phoneMesh.scale.setScalar(4);                 // plus grand que nature pour bien voir la rotation
+const PHONE_HOME = new THREE.Vector3(0, 1.1, 0);
+const PHONE_MOVE = 0.01;                        // 1 cm réel = 1 cm dans l'aperçu
+const _pm4 = new THREE.Matrix4();
+function showPhonePose(R, p) {
+  const Rs = mat3mul(S3, R);
+  _pm4.set(Rs[0], Rs[1], Rs[2], 0, Rs[3], Rs[4], Rs[5], 0, Rs[6], Rs[7], Rs[8], 0, 0, 0, 0, 1);
+  phoneMesh.quaternion.setFromRotationMatrix(_pm4);
+  const clamp = v => Math.max(-2.2, Math.min(2.2, v));
+  phoneMesh.position.set(PHONE_HOME.x + clamp(p[0] * PHONE_MOVE), Math.max(0.05, PHONE_HOME.y + clamp(p[2] * PHONE_MOVE)), PHONE_HOME.z + clamp(-p[1] * PHONE_MOVE));
+}
+showPhonePose([1, 0, 0, 0, 1, 0, 0, 0, 1], [0, 0, 0]);
+
+// Affichage en direct (lissé), appelé à chaque image
+function phoneTick(now, dt) {
+  if (phone.connected && phone.lastMsg && now - phone.lastMsg > 2500) phoneInfo('Plus de données : l\'écran du téléphone est peut-être éteint.', true);
+  else if (phone.connected && $('phoneInfo').classList.contains('warn')) phoneInfo();
+  if (mode !== 'live' || !phone.target) return;
+  const sm = parseFloat($('smooth').value);
+  const k = 1 - Math.exp(-Math.max(0.001, dt) / (0.008 + sm * 0.1));
+  const q = matToQuat(phone.target.R);
+  if (!phone.show) phone.show = { q, p: phone.target.p.slice() };
+  else {
+    phone.show.q = slerpQ(phone.show.q, q, k);
+    phone.show.p = phone.show.p.map((v, i) => v + (phone.target.p[i] - v) * k);
+  }
+  showPhonePose(quatToMat(phone.show.q), phone.show.p);
+  const f = mv3(phone.target.R, holdAxis());
+  $('pYaw').textContent = Math.round(Math.atan2(f[0], f[1]) * 180 / Math.PI) + '°';
+  $('pPitch').textContent = Math.round(Math.asin(Math.max(-1, Math.min(1, f[2]))) * 180 / Math.PI) + '°';
+  $('pPos').textContent = phone.src === 'xr' ? Math.round(Math.hypot(...phone.target.p)) + ' cm' : '—';
+}
+
+// ---- Enregistrement ----
+function startPhoneRecording() {
+  take = { kind: 'phone', raw: [], frames: [], motion: [], inT: 0, outT: 0 };
+  recording = true; recStart = performance.now(); mode = 'live'; playing = false;
+  updateUI();
+  setStatus('Enregistrement en cours… bouge le téléphone.');
+}
+function finishPhoneTake() {
+  // horodatage du téléphone : pas de saccades dues au réseau
+  const raw = take.raw.slice().sort((a, b) => a.t - b.t).filter((r, i, a) => i === 0 || r.t > a[i - 1].t + 1e-4);
+  if (raw.length < 3) { take.frames = []; return; }
+  const t0 = raw[0].t;
+  const world = raw.map(r => ({ t: r.t - t0, p: r.p, q: matToQuat(r.R) }));
+  // lissage sans retard (moyenne centrée dans le temps) ; les capteurs sont déjà propres : lissage léger
+  const sigma = parseFloat($('smooth').value) * 0.06;
+  const frames = world.map((f, i) => {
+    if (sigma < 0.004) return { t: f.t, R: quatToMat(f.q), p: f.p.slice() };
+    let ws = 0; const p = [0, 0, 0], q = [0, 0, 0, 0];
+    const addW = j => {
+      const g = world[j], d = (g.t - f.t) / sigma, wt = Math.exp(-0.5 * d * d);
+      const sg = g.q[0] * f.q[0] + g.q[1] * f.q[1] + g.q[2] * f.q[2] + g.q[3] * f.q[3] < 0 ? -1 : 1;
+      ws += wt;
+      for (let c = 0; c < 3; c++) p[c] += wt * g.p[c];
+      for (let c = 0; c < 4; c++) q[c] += wt * sg * g.q[c];
+    };
+    // fenêtre symétrique, réduite près des bords : pas de décalage au début et à la fin de la prise
+    const hw = Math.min(3 * sigma, f.t - world[0].t, world[world.length - 1].t - f.t) + 1e-6;
+    for (let j = i; j >= 0 && f.t - world[j].t <= hw; j--) addW(j);
+    for (let j = i + 1; j < world.length && world[j].t - f.t <= hw; j++) addW(j);
+    const l = Math.hypot(...q) || 1;
+    return { t: f.t, R: quatToMat(q.map(v => v / l)), p: p.map(v => v / ws) };
+  });
+  take.frames = frames;
+  take.motion = frames.map((f, i) => i ? rotationAngle(f.R, frames[i - 1].R) + Math.hypot(f.p[0] - frames[i - 1].p[0], f.p[1] - frames[i - 1].p[1], f.p[2] - frames[i - 1].p[2]) / 10 : 0);
+  take.mirror = false;
+  const xr = raw.some(r => r.m === 'xr');
+  take.info = xr ? '' : 'Rotation seule (capteurs du téléphone) : la position reste fixe.';
+}
+function phonePoseAt(t) {
+  const f = take.frames, i = frameIndexAt(t), j = Math.min(i + 1, f.length - 1);
+  const span = f[j].t - f[i].t, k = span > 0 ? Math.min(1, Math.max(0, (t - f[i].t) / span)) : 0;
+  showPhonePose(quatToMat(slerpQ(matToQuat(f[i].R), matToQuat(f[j].R), k)), f[i].p.map((v, c) => v + (f[j].p[c] - v) * k));
+}
+try { const c = localStorage.getItem(STORE_KEY + '-phone'); if (c) $('phoneCode').placeholder = c; } catch (e) { /* rien */ }
+// Point d'entrée pour les tests automatiques (simule les messages du téléphone)
+window.studioPhone = { feed: onPhoneMessage, state: phone, setConnected(v) { phone.connected = v; $('phoneRecenter').disabled = !v; $('phoneReadout').hidden = !v; if (v && mode !== 'review') mode = 'live'; phoneInfo(); updateUI(); } };
 
 /* ---------------- UI state ---------------- */
 function updateUI() {
   const dot = $('dot'), badge = $('badge');
-  dot.className = recording ? 'rec' : (sourceOn ? 'live' : '');
+  dot.className = recording ? 'rec' : (liveAvailable() ? 'live' : '');
   badge.className = 'badge' + (recording ? ' rec' : mode === 'review' ? ' review' : '');
-  badge.textContent = recording ? 'Enregistrement' : mode === 'review' ? 'Relecture' : sourceOn ? 'Direct' : 'Repos';
+  badge.textContent = recording ? 'Enregistrement' : mode === 'review' ? 'Relecture' : liveAvailable() ? 'Direct' : 'Repos';
   $('rectime').hidden = !recording;
   const rb = $('recBtn'); rb.classList.toggle('on', recording);
-  rb.disabled = trackMode === 'object' ? !sourceOn : !(sourceOn && rig);
+  rb.disabled = trackMode === 'object' ? !sourceOn : trackMode === 'phone' ? !phone.connected : !(sourceOn && rig);
   rb.title = recording ? 'Arrêter (R)' : 'Enregistrer (R)';
   const has = !!take && !recording;
   $('tlhead').hidden = !has; tl.hidden = !has; $('tlEmpty').hidden = has;
   $('tlEmpty').textContent = recording ? 'Enregistrement… appuie à nouveau sur le bouton rouge pour arrêter.'
+    : trackMode === 'phone' && !phone.connected ? 'Connecte ton téléphone avec son code, puis appuie sur le bouton rouge.'
+    : trackMode === 'phone' ? 'Appuie sur le bouton rouge (ou R) pour enregistrer le mouvement du téléphone.'
     : trackMode === 'object' && !sourceOn ? 'Démarre la caméra, montre le cube à marqueurs, puis appuie sur le bouton rouge.'
     : 'Démarre la caméra puis appuie sur le bouton rouge pour enregistrer une prise.';
-  $('exportBtn').textContent = take && take.kind === 'object' ? 'Exporter pour GDevelop' : 'Exporter .glb';
+  $('exportBtn').textContent = take && (take.kind === 'object' || take.kind === 'phone') ? 'Exporter pour GDevelop' : 'Exporter .glb';
   $('playBtn').disabled = !has; $('cutBtn').disabled = !has; $('exportBtn').disabled = !has;
-  $('liveBtn').disabled = !(has && mode === 'review' && sourceOn);
+  $('liveBtn').disabled = !(has && mode === 'review' && liveAvailable());
   $('playLabel').textContent = (playing && mode === 'review') ? 'Pause' : 'Lire';
   $('playIcon').innerHTML = (playing && mode === 'review') ? '<path d="M4 2.5h3v11H4zM9 2.5h3v11H9z"/>' : '<path d="M4 2.5v11l9-5.5z"/>';
   if (has) requestAnimationFrame(drawTimeline);
@@ -1681,7 +1986,8 @@ function tick() {
       applyPose(F.pts, F.vis, lms, hres, fres);
     }
   }
-  if (recording) { if (take && take.kind === 'object') recordObjectFrame(now); else recordFrame(now); }
+  if (trackMode === 'phone') phoneTick(now, dt);
+  if (recording) { if (take && (take.kind === 'object' || take.kind === 'phone')) recordObjectFrame(now); else recordFrame(now); }
 
   if (mode === 'review' && take) {
     if (playing) {

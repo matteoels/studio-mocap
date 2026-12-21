@@ -32,6 +32,22 @@ Une seule face visible suffit pour la position et la rotation. Garde les doigts 
 
 Le suivi tient avec une lumière chaude (lampe d'intérieur) et un peu de flou de mouvement : un marqueur flou est retrouvé grâce à la position prévue du cube. Les images où le cube n'est pas vu sont interpolées, et le lissage de la prise est centré dans le temps (pas de retard).
 
+## Mode « Téléphone »
+
+Les capteurs de ton téléphone remplacent le cube : le PC affiche le téléphone en 3D, en direct, enregistre le mouvement et l'exporte pour GDevelop (même texte et même extension que le cube).
+
+1. Sur le PC : ouvre le site, choisis **Téléphone**.
+2. Sur le téléphone : ouvre [`/telephone`](https://matteoels.github.io/studio-mocap/telephone/) (ou scanne le QR code affiché sur le PC), appuie sur **Suivre cet appareil**. Un code à 6 chiffres s'affiche.
+3. Tape ce code sur le PC puis **Connecter**. Le téléphone bouge dans la scène 3D (tu peux tourner autour à la souris).
+4. Bouton rouge pour enregistrer, coupe si besoin, puis **Exporter pour GDevelop**.
+
+Deux types de suivi :
+
+- **Rotation (capteurs)** : tous les téléphones (gyroscope + accéléromètre). Rotation précise, la position reste fixe : idéal pour animer une rotation, une tête, une caméra qui pivote.
+- **Rotation + position (AR)** : Chrome sur Android avec ARCore. Le téléphone suit aussi ses déplacements réels grâce à sa caméra arrière (garde-la dégagée, dans une pièce éclairée). Idéal pour animer la caméra de GDevelop comme une caméra tenue à la main.
+
+**Recentrer** : la direction où vise le téléphone devient « devant » (+Y de l'export, « loin de la webcam » pour le cube). Choisis sur le PC si le téléphone vise avec sa caméra arrière (tenu comme un appareil photo) ou avec son bord du haut (tenu comme une télécommande). La connexion passe directement du téléphone au PC (WebRTC via PeerJS), sans compte ni installation.
+
 ### Dans GDevelop
 
 Importe [`gdevelop/MocapPlayer.json`](gdevelop/MocapPlayer.json) (Gestionnaire de projet → Extensions → Importer), colle le texte exporté dans une variable texte ou un objet Texte, puis :
