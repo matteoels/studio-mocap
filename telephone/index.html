@@ -54,6 +54,9 @@
   .xrtop{background:rgba(16,20,27,.78);border:1px solid var(--line-2);border-radius:12px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;font:13px var(--mono)}
   .xrbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
   .xrbtns .btn{background:rgba(29,36,49,.88)}
+  #markerView{position:fixed;inset:0;background:#fff;display:grid;place-items:center;z-index:10;touch-action:manipulation}
+  #markerView canvas{display:block}
+  #markerView p{position:absolute;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom,0px));margin:0;text-align:center;font:12px var(--mono);color:#888}
 </style>
 </head>
 <body>
@@ -86,8 +89,15 @@
       <div>Roulis<b id="rRoll">0°</b></div>
     </div>
     <button class="btn" id="recenterBtn">Recentrer (devant = maintenant)</button>
+    <button class="btn" id="markerBtn">Afficher le marqueur (position par la webcam du PC)</button>
+    <p class="hint" id="markerHint">Pour la position sans AR (iPhone) : sur le PC, démarre la webcam dans le mode Téléphone, puis tourne l'écran du téléphone vers elle. Les capteurs donnent la rotation, la webcam la position.</p>
     <button class="btn stop" id="stopBtn">Arrêter</button>
   </section>
+</div>
+
+<div id="markerView" hidden>
+  <canvas id="markerCanvas"></canvas>
+  <p id="markerInfo">Touche deux fois l'écran pour revenir</p>
 </div>
 
 <div id="xrOverlay" hidden>
@@ -125,6 +135,7 @@
         conns.add(conn);
         setStatus('Connecté au PC', 'on'); setDot('on');
         conn.send({ k: 'hello', m: src, ua: navigator.userAgent.slice(0, 120) });
+        if (!$('markerView').hidden) conn.send({ k: 'marker', on: true, cm: markerCm });
       });
       conn.on('data', d => { if (d && d.k === 'recenter') send({ k: 'recenter' }); });
       const drop = () => { conns.delete(conn); if (!conns.size) { setStatus('PC déconnecté — tape à nouveau le code'); setDot('wait'); } };
@@ -234,6 +245,37 @@
       : 'Gyroscope et accéléromètre : rotation précise, la position ne bouge pas.';
     send({ k: 'hello', m: src });
   }
+
+  // ---------- Marqueur plein écran : la webcam du PC suit la position du téléphone ----------
+  // Marqueur ArUco n° 4 (face « Avant » du cube), affiché droit : son repère est celui de l'écran.
+  // Taille réelle estimée : 1 px CSS ≈ 0,0164 cm sur la plupart des téléphones (à mesurer pour être précis).
+  const CM_PER_CSS_PX = 0.0164;
+  let markerCm = 0, lastTap = 0;
+  async function showMarker() {
+    let mod;
+    try { mod = await import('../marqueurs.js'); } catch (e) { setStatus('Marqueur indisponible : ' + e.message, 'err'); return; }
+    const css = Math.floor(Math.min(innerWidth, innerHeight) * 0.96), dpr = Math.min(3, devicePixelRatio || 1);
+    const c = $('markerCanvas');
+    c.width = c.height = Math.round(css * dpr); c.style.width = c.style.height = css + 'px';
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+    mod.drawMarker(g, 4, c.width, 0.8);
+    markerCm = Math.round(css * 0.8 * CM_PER_CSS_PX * 10) / 10;
+    $('markerInfo').textContent = `Carré noir ≈ ${String(markerCm).replace('.', ',')} cm (mesure-le pour plus de précision) · touche deux fois pour revenir`;
+    $('markerView').hidden = false;
+    send({ k: 'marker', on: true, cm: markerCm });
+    try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); } catch (e) { /* pas de plein écran sur iPhone : tant pis */ }
+  }
+  function hideMarker() {
+    $('markerView').hidden = true;
+    send({ k: 'marker', on: false });
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  }
+  $('markerView').addEventListener('pointerup', () => {
+    const now = performance.now();
+    if (now - lastTap < 400) hideMarker();
+    lastTap = now;
+  });
+  $('markerBtn').addEventListener('click', showMarker);
 
   // ---------- Écran toujours allumé ----------
   async function keepAwake() {
